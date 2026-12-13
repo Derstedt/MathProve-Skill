@@ -34,6 +34,7 @@ Use `db-init`, `db-put`, `db-get`, `db-query` and `db-link` through the controll
 - Define objects, quantifiers, assumptions and conventions. Separate strict proofs, conditional lemmas, conjectures, physical intuition and finite/numerical evidence.
 - Prefer the next useful mathematical action: a reusable library theorem, a small exact calculation, a boundary case, a counterexample, a compiler experiment or a missing lemma.
 - Maintain a small lemma dependency graph and record failed routes with their actual obstruction. Compare genuinely different approaches when that helps; do not manufacture reviews or parallel roles merely to satisfy a checklist.
+- When changing representations, claiming an effective search or matching bounds, consult just the relevant section of `references/v9/proof-strategies.md` for the next lemma and a failure case. Skip it for a direct proof.
 - Reuse sources only after checking their hypotheses. A missing search result is not a novelty claim. Surface gaps rather than hide them behind a score or a successful unrelated calculation.
 - Use only the coordinator and specialist roles needed by the current problem. Shared role guidance is in `assets/v9/roles/`; subagents are optional, and sequential passes are not independent reviews.
 
@@ -43,7 +44,7 @@ Use the latest mutually compatible Lean/mathlib environment. For mathlib project
 
 Do not freeze versions, require exact dependency commits, insist on a pre-existing `lake-manifest.json`, hash files or executables, or request approval again merely because the environment or a note changed. Lake may generate its ordinary toolchain/manifest files; those are build metadata, not MathProve acceptance locks. Local path dependencies are valid.
 
-For formal work, `verify <run>` runs `lake build` in the actual project, reuses `.lake`, checks the requested declaration against the exact `expected_type`, and reports its axiom dependencies. Ordinary compilation is part of the requested research task; `--allow-build` remains an optional legacy flag, not a second approval gate. Legitimate macros and metaprogramming are not rejected by blanket lexical rules.
+For formal work, `verify <run>` runs `lake build` in the actual project, reuses `.lake`, checks each registered declaration against its exact `expected_type`, and reports its axiom dependencies. For grouped targets, `verify <run> --group NAME` is a local trial only; rerun without a filter for full coverage. Ordinary compilation is part of the requested research task; `--allow-build` remains an optional legacy flag, not a second approval gate. Legitimate macros and metaprogramming are not rejected by blanket lexical rules.
 
 A successful build containing `sorry`, a custom unsupported axiom, or a theorem with the wrong type is not a proof of the requested claim. If Lean is unavailable, continue the mathematical research and clearly label formal checking as pending. Never call an unperformed check successful.
 

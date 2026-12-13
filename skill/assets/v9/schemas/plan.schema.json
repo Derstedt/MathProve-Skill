@@ -33,6 +33,39 @@
             "type": "string",
             "minLength": 1
           },
+          "proof_strategy": {
+            "type": "object",
+            "required": ["kind", "parameters", "boundary", "obligations"],
+            "properties": {
+              "parameters": {"type": "string", "pattern": "\\S", "maxLength": 20000},
+              "boundary": {"type": "string", "pattern": "\\S", "maxLength": 20000},
+              "obligations": {
+                "description": "The controller checks that each value is a direct dependency ID.",
+                "type": "object",
+                "additionalProperties": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}
+              }
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "kind": {"const": "bridge"},
+                  "obligations": {"required": ["transport", "return"], "maxProperties": 2}
+                }
+              },
+              {
+                "properties": {
+                  "kind": {"const": "effective"},
+                  "obligations": {"required": ["coverage", "correctness", "termination"], "maxProperties": 3}
+                }
+              },
+              {
+                "properties": {
+                  "kind": {"const": "comparison"},
+                  "obligations": {"required": ["upper", "lower", "alignment"], "maxProperties": 3}
+                }
+              }
+            ]
+          },
           "depends_on": {
             "type": "array",
             "uniqueItems": true,

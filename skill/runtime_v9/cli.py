@@ -9,8 +9,8 @@ import sqlite3
 import sys
 import zipfile
 
-from .core import (KINDS, ROLES, STAGES, VERSION, ProtocolError, Store, atomic_write,
-                   digest, dumps, safe_path, strict_json)
+from .core import (KINDS, LEAN_TARGET_FIELDS, ROLES, STAGES, VERSION, ProtocolError, Store,
+                   atomic_write, digest, dumps, safe_path, strict_json)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -59,6 +59,7 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("memory"); s.add_argument("run"); s.add_argument("--query", default=""); s.add_argument("--limit", type=int, default=20)
     s = sub.add_parser("packet"); s.add_argument("run"); s.add_argument("task"); s.add_argument("--blind-statement", action="store_true"); s.add_argument("--max-chars", type=int, default=24000)
     s = sub.add_parser("verify"); s.add_argument("run"); s.add_argument("--allow-build", action="store_true"); s.add_argument("--timeout", type=int, default=1800)
+    s.add_argument("--group", metavar="NAME", help="Check one group only. A successful trial is partial, never a full replay.")
     s = sub.add_parser("export"); s.add_argument("run"); s.add_argument("--out", required=True)
     return p
 
@@ -75,7 +76,14 @@ def packet(store: Store, run: str, task: str, blind: bool = False, max_chars: in
         if blind:
             if spec["mode"] != "formal" or t["role"] not in ("formalizer", "auditor"):
                 raise ProtocolError("Blind statement packets need formal mode and a formalizer/auditor task")
-            context = {"lean": spec["lean"], "instruction": "Back-translate the formal type and identify vacuity/hidden assumptions. Original informal statement and other agents' opinions are deliberately withheld. No correctness verdict from this packet."}
+            # Group names and optional notes can disclose the intended interpretation.
+            lean = spec["lean"]
+            formal_input = {"project": lean["project"]}
+            if "targets" in lean:
+                formal_input["targets"] = [{k: t[k] for k in LEAN_TARGET_FIELDS} for t in lean["targets"]]
+            else:
+                formal_input.update({k: lean[k] for k in LEAN_TARGET_FIELDS})
+            context = {"lean": formal_input, "instruction": "Back-translate the formal type and identify vacuity/hidden assumptions. Original informal statement and other agents' opinions are deliberately withheld. No correctness verdict from this packet."}
         else:
             context = {"spec": spec, "objective": t["objective"], "dependencies": json.loads(t["deps"])}
         result = {"schema": "mathprove.task-packet.v9", "run_id": run, "task_id": task,
@@ -197,7 +205,7 @@ def execute(a: argparse.Namespace) -> object:
     if cmd == "export": return export_review(s, a.run, a.out)
     if cmd == "verify":
         from .runner import verify
-        return verify(s, a.run, acknowledge=a.allow_build, timeout=a.timeout)
+        return verify(s, a.run, acknowledge=a.allow_build, timeout=a.timeout, group=a.group)
     raise ProtocolError("Unknown command")
 
 

@@ -31,29 +31,42 @@
     },
     "lean": {
       "type": "object",
-      "required": [
-        "project",
-        "module",
-        "declaration",
-        "expected_type"
-      ],
+      "required": ["project"],
       "properties": {
-        "project": {
-          "type": "string",
-          "minLength": 1
-        },
-        "module": {
-          "type": "string",
-          "minLength": 1
-        },
-        "declaration": {
-          "type": "string",
-          "minLength": 1
-        },
-        "expected_type": {
-          "type": "string",
-          "minLength": 1
+        "project": {"type": "string", "pattern": "\\S", "maxLength": 20000}
+      },
+      "oneOf": [
+        {"$ref": "#/$defs/target", "not": {"required": ["targets"]}},
+        {
+          "required": ["targets"],
+          "maxProperties": 2,
+          "properties": {
+            "targets": {
+              "description": "All are required. The controller also checks declaration uniqueness across groups.",
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/target",
+                "required": ["group"],
+                "properties": {"group": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"}},
+                "unevaluatedProperties": false
+              }
+            }
+          }
         }
+      ]
+    }
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_']*(\\.[A-Za-z_][A-Za-z0-9_']*)*$", "maxLength": 20000},
+    "target": {
+      "type": "object",
+      "required": ["module", "declaration", "expected_type"],
+      "properties": {
+        "module": {"$ref": "#/$defs/name"},
+        "declaration": {"$ref": "#/$defs/name"},
+        "expected_type": {"type": "string", "pattern": "\\S", "maxLength": 20000, "not": {"pattern": "[\\r\\n#;]|--|/-|\\b(theorem|axiom|def|opaque|elab|macro|syntax|run_cmd|namespace|set_option|sorry|admit|unsafe|native_decide)\\b"}}
       }
     }
   },

@@ -126,6 +126,20 @@ def safe_path(root: Path, name: str | Path, *, exists: bool = False) -> Path:
     return p
 
 
+LEAN_TARGET_FIELDS = ("module", "declaration", "expected_type")
+
+
+def _validate_lean_target(target: dict, path: str) -> None:
+    for key in ("module", "declaration"):
+        value = text(target.get(key), f"{path}.{key}")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*", value):
+            raise ProtocolError(f"{path}.{key}: this adapter supports simple dotted identifiers only")
+    t = text(target.get("expected_type"), f"{path}.expected_type")
+    if any(x in t for x in ("\n", "\r", "--", "/-", "#", ";")) or re.search(
+            r"\b(theorem|axiom|def|opaque|elab|macro|syntax|run_cmd|namespace|set_option|sorry|admit|unsafe|native_decide)\b", t):
+        raise ProtocolError(f"{path}.expected_type must be one reviewed expression on one line, not Lean commands")
+
+
 def validate_spec(spec: Any) -> dict:
     if not isinstance(spec, dict):
         raise ProtocolError("Spec must be an object")
@@ -140,15 +154,29 @@ def validate_spec(spec: Any) -> dict:
         lean = spec.get("lean")
         if not isinstance(lean, dict):
             raise ProtocolError("formal mode requires a lean object")
-        for key in ("project", "module", "declaration", "expected_type"):
-            text(lean.get(key), "lean." + key)
-        for key in ("module", "declaration"):
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*", lean[key]):
-                raise ProtocolError(f"lean.{key}: this adapter supports simple dotted identifiers only")
-        t = lean["expected_type"]
-        if any(x in t for x in ("\n", "\r", "--", "/-", "#", ";")) or re.search(
-                r"\b(theorem|axiom|def|opaque|elab|macro|syntax|run_cmd|namespace|set_option|sorry|admit|unsafe|native_decide)\b", t):
-            raise ProtocolError("expected_type must be one reviewed expression on one line, not Lean commands")
+        text(lean.get("project"), "lean.project")
+        if "targets" not in lean:
+            _validate_lean_target(lean, "lean")
+        else:
+            if set(lean) != {"project", "targets"}:
+                raise ProtocolError("Grouped lean specs use only project and targets; do not mix target formats")
+            if not isinstance(lean["targets"], list) or not lean["targets"]:
+                raise ProtocolError("lean.targets must be a nonempty list")
+            declarations: set[str] = set()
+            for i, target in enumerate(lean["targets"]):
+                path = f"lean.targets[{i}]"
+                if not isinstance(target, dict) or set(target) != {"group", *LEAN_TARGET_FIELDS}:
+                    raise ProtocolError(f"{path} needs exactly group, module, declaration and expected_type")
+                try:
+                    identifier(target["group"])
+                except ProtocolError as exc:
+                    raise ProtocolError(f"{path}.group: {exc}") from exc
+                _validate_lean_target(target, path)
+                # Lean's absolute qualifier is not a separate declaration. Preserve the reviewed spelling.
+                name = target["declaration"].removeprefix("_root_.")
+                if name in declarations:
+                    raise ProtocolError(f"{path}.declaration: duplicate Lean declaration {name}")
+                declarations.add(name)
     # Deep copy also rejects NaN, non-JSON objects etc.
     return json.loads(dumps(spec))
 
@@ -561,13 +589,34 @@ class Store:
         sequence = c.execute("SELECT COALESCE(MAX(seq),0) FROM events WHERE run_id=?", (r["id"],)).fetchone()[0]
         return f"{r['id']}:{r['revision']}:{sequence}"
 
+    def _latest_group_replay(self, c: sqlite3.Connection, r: sqlite3.Row) -> tuple[str | None, dict]:
+        # Select before filtering: a withdrawn or unreadable trial must not revive an older success.
+        row = c.execute("SELECT * FROM evidence WHERE run_id=? AND spec_hash=? AND kind='lean_replay' "
+                        "ORDER BY rowid DESC LIMIT 1", (r["id"], r["spec_hash"])).fetchone()
+        if not row or row["withdrawn"] or row["producer"] != "mathprove.runner.v9":
+            return None, {}
+        receipt = self._json_evidence(row)
+        if receipt.get("spec_hash") != r["spec_hash"]:
+            return row["id"], {}
+        return row["id"], receipt
+
     def status(self, run: str) -> dict:
         with self.connect() as c:
+            # The revision, coverage and evidence list must describe the same WAL snapshot.
+            c.execute("BEGIN")
             r = self._run(c, run)
+            spec = json.loads(r["spec"])
+            summary = {}
+            if spec["mode"] == "formal" and "targets" in spec["lean"]:
+                from .grouped import coverage
+                eid, receipt = self._latest_group_replay(c, r)
+                summary["coverage"] = coverage(spec, receipt)
+                summary["latest_replay"] = {"evidence_id": eid, "group": receipt.get("group"),
+                                            "result": receipt.get("result"), "failure": receipt.get("failure")}
             tasks = c.execute("SELECT id,role,state,owner,expires,attempts,work_dir FROM tasks WHERE run_id=? AND spec_hash=? ORDER BY rowid", (run, r["spec_hash"])).fetchall()
             ev = c.execute("SELECT id,kind,sha256,object_path,origin,origin_sha256 FROM evidence WHERE run_id=? AND spec_hash=? AND withdrawn=0 ORDER BY created", (run, r["spec_hash"])).fetchall()
             return {"run_id": run, "revision": r["revision"], "spec_hash": r["spec_hash"], "spec_revision": r["spec_hash"],
-                    "mode": json.loads(r["spec"])["mode"], "status": r["status"],
+                    "mode": spec["mode"], "status": r["status"], **summary,
                     "status_is_historical": True, "freshness_action": "gate release --check; never use status as a fresh certificate",
                     "last_accepted_stage": STAGES[r["phase"]] if r["phase"] >= 0 else None,
                     "next_stage": STAGES[r["phase"] + 1] if r["phase"] < len(STAGES)-1 else None,
@@ -646,7 +695,12 @@ class Store:
                 unfinished = c.execute("SELECT id,state FROM tasks WHERE run_id=? AND spec_hash=? AND state NOT IN ('done','cancelled')", (run, r["spec_hash"])).fetchall()
                 if unfinished:
                     reasons.append("Unfinished tasks: " + ", ".join(f"{x['id']}={x['state']}" for x in unfinished))
-                if json.loads(r["spec"])["mode"] == "formal":
+                spec = json.loads(r["spec"])
+                if spec["mode"] == "formal" and "targets" in spec["lean"]:
+                    from .grouped import check_receipt
+                    _, replay = self._latest_group_replay(c, r)
+                    reasons.extend(check_receipt(self.root, spec, r["spec_hash"], replay))
+                elif spec["mode"] == "formal":
                     from .runner import verify_current_receipt
                     receipts = valid.get("lean_replay", [])
                     if not receipts:
@@ -655,7 +709,7 @@ class Store:
                         receipt = receipts[-1]
                         if receipt["producer"] != "mathprove.runner.v9":
                             reasons.append("Verification receipt is not controller-generated")
-                        reasons.extend(verify_current_receipt(self.root, json.loads(r["spec"]), self._json_evidence(receipt)))
+                        reasons.extend(verify_current_receipt(self.root, spec, self._json_evidence(receipt)))
                 elif "integration" not in valid:
                     reasons.append("Research mode needs an integration note with remaining unformalized obligations")
             snapshot = self._snapshot(c, r)
@@ -793,6 +847,31 @@ class Store:
                 "hash_verification": False, "tamper_proof": False}
 
 
+STRATEGY_OBLIGATIONS = {
+    "bridge": {"transport", "return"},
+    "effective": {"coverage", "correctness", "termination"},
+    "comparison": {"upper", "lower", "alignment"},
+}
+
+
+def _validate_strategy(node_id: str, strategy: Any, graph: dict[str, list[str]]) -> None:
+    path = f"{node_id}.proof_strategy"
+    if not isinstance(strategy, dict):
+        raise ProtocolError(f"{path} must be an object")
+    kind = text(strategy.get("kind"), path + ".kind")
+    if kind not in STRATEGY_OBLIGATIONS:
+        raise ProtocolError(f"{path}.kind: unknown strategy {kind}")
+    for key in ("parameters", "boundary"):
+        text(strategy.get(key), f"{path}.{key}")
+    refs = strategy.get("obligations")
+    required = STRATEGY_OBLIGATIONS[kind]
+    if not isinstance(refs, dict) or set(refs) != required:
+        raise ProtocolError(f"{path}.obligations needs exactly {', '.join(sorted(required))}")
+    for key, ref in refs.items():
+        if not isinstance(ref, str) or ref not in graph or ref not in graph[node_id]:
+            raise ProtocolError(f"{path}.obligations.{key} must name an existing direct dependency")
+
+
 def validate_plan(plan: dict, spec_hash: str) -> list[str]:
     errors: list[str] = []
     if plan.get("spec_hash") != spec_hash:
@@ -813,6 +892,13 @@ def validate_plan(plan: dict, spec_hash: str) -> list[str]:
         if key in graph or not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
             return errors + ["Duplicate node or invalid dependency list"]
         graph[key] = deps
+    # A direct dependency can be declared later in the input.
+    for node in nodes:
+        if "proof_strategy" in node:
+            try:
+                _validate_strategy(node["id"], node["proof_strategy"], graph)
+            except ProtocolError as exc:
+                errors.append(str(exc))
     target = plan.get("target")
     if not isinstance(target, str) or target not in graph:
         errors.append("Plan target must name a DAG node")

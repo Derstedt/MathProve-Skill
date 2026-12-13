@@ -82,7 +82,60 @@ MP evidence-add paper1 integration WORKSPACE/integration.md --producer integrato
 MP gate paper1 verify
 ```
 
-For formal mode, run `MP verify paper1 --timeout 1800` in the existing Lean project, then record the verify stage. The runner reuses Lake caches and checks the exact mathematical target; no version pin, file hash or additional build acknowledgement is required.
+For an optional `proof_strategy` on a plan node, see the [complete plan and obligation keys](proof-strategies.md#optional-plan-record). Use the current `spec_hash` when registering it.
+
+## Lean verification
+
+For formal mode, insert `MP verify paper1 --timeout 1800` **before** `MP gate paper1 verify` above. The runner reuses Lake caches in the existing project and checks the exact mathematical targets; no version pin, file hash or additional build acknowledgement is required.
+
+Keep the single-target `lean` object (`project`, `module`, `declaration`, `expected_type`) or use `project` and a nonempty `targets` list, never both. Every entry is required, shares the project and names a distinct declaration, even across groups. A leading `_root_.` does not make a declaration distinct. Use simple dotted names for modules and declarations, and one independently reviewed Lean expression per `expected_type`. Group names match `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`. Use `revise` to change the list.
+
+For example, with the repository's `examples/v9/lean-demo/` available as `lean-demo/` under the research root, save this complete spec as `grouped.json`. Importing `Demo` makes both its own theorem and Lean's `Nat.add_zero` available. The module to import need not be the declaration's defining file.
+
+```json
+{
+  "mode": "formal",
+  "statement": "For every natural number n, n equals itself and adding zero on the right leaves n unchanged.",
+  "assumptions": [],
+  "symbols": {"n": "natural number"},
+  "lean": {
+    "project": "lean-demo",
+    "targets": [
+      {
+        "group": "identity",
+        "module": "Demo",
+        "declaration": "Demo.target",
+        "expected_type": "∀ n : Nat, n = n"
+      },
+      {
+        "group": "algebra",
+        "module": "Demo",
+        "declaration": "Nat.add_zero",
+        "expected_type": "∀ n : Nat, n + 0 = n"
+      }
+    ]
+  }
+}
+```
+
+In an initialized workspace, try one group, inspect the JSON, then check the full list in one invocation:
+
+```text
+MP start r --spec grouped.json
+MP verify r --group algebra
+MP status r
+MP verify r --timeout 1800
+MP status r
+```
+
+- `verify RUN --group NAME` selects one exact group. Success is `partial` (exit 0), even if there is only one group. An unknown group, a group on a single-target spec, a non-formal run or an inactive run is rejected before execution. The timeout applies per command.
+- `verify RUN` without a filter checks every registered target. All must pass for `checked_local` (exit 0). A failed or unfinished selected target gives `failed` (exit 2); inspect the reason and logs. An exit code of 0 alone does not establish full coverage.
+- Read `coverage` in the grouped `verify` and `status RUN` JSON: `checked`, `failed`, `not_checked`, `total` overall and per group in `groups`, plus individual `targets`. On a successful trial above expect 1 checked and 1 not checked out of 2; a successful full run gives 2 of 2. These counts cover **only registered targets**, not the paper. Each row gives its reason and, when available, `build_log` and `target_log` relative to the research root.
+- `status` shows the latest historical result for this revision, not a new compilation. Inspect `latest_replay` for the filter, result, failure and `evidence_id`. Use that ID in `MP evidence-show r E-RETURNED_ID` for details. When the receipt exceeds the inline display limit, read its returned workspace path.
+
+Neither `gate RUN verify` nor `gate RUN release` combines trials. A newer partial or failed receipt supersedes an earlier full success; withdrawing or losing the newest receipt does not restore the earlier one. Rerun unfiltered and meet the other [stage requirements](protocol.md) before recording the gate.
+
+## Issues, review and handoff
 
 ```text
 MP evidence-add paper1 counterexample_candidate WORKSPACE/witness.json --producer refuter
@@ -110,4 +163,4 @@ MP audit-events
 
 The note records a mathematical judgment. Working-file edits do not trigger hash validation or mandatory reapproval. Inspect the export before sharing; it is a review packet, not a standalone formal certificate. Back up the workspace with SQLite's online backup API or with all writers stopped; do not copy a live database while omitting its WAL.
 
-For a formal translation audit, use an auditor or formalizer task with `MP packet paper1 AUDIT_TASK --blind-statement`. Give it to a fresh read-only worker and compare its back-translation to the original informal statement outside that worker. Do not pretend packet filtering is access isolation.
+For a formal translation audit, use an auditor or formalizer task with `MP packet paper1 AUDIT_TASK --blind-statement`. Give it to a fresh read-only worker and compare its back-translation to the original informal statement outside that worker. For either target format, share only the formal input; do not append the informal claim, strategy, proof or other verdicts. Do not pretend packet filtering is access isolation.

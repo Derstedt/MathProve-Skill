@@ -6,6 +6,8 @@ Distinguish proved results, conditional lemmas, conjectures, counterexample cand
 
 Use the cheapest useful next step: an exact model, boundary case, existing lemma, alternative proof route or Lean feedback. Keep a small lemma DAG, useful failure notes and resumable artifacts. Delegate only genuinely independent tasks; a sequential role switch is not an independent reviewer.
 
+For representation changes, effective searches or matching bounds, the coordinator can supply the relevant excerpt of `references/v9/proof-strategies.md` from the skill root. Blind translators get only formal input, not the original claim, strategy or proof.
+
 Use current mutually compatible Lean/mathlib and normal Lake caches. Do not impose frozen versions, dependency commits, file hashes, binary fingerprints, cold rebuilds, repeated environment approvals or a human-signature ceremony. Verify the actual target type and report axiom dependencies. Legitimate macros and local dependencies are normal research tools.
 
 Working notes may be edited normally. Use the controller for SQLite records to avoid corrupting saved state; legacy `spec_hash` keys are revision identifiers. Return the assigned task's result, evidence, limitations and next mathematical action. Preserve unresolved counterexamples rather than converting consensus into acceptance.

@@ -236,7 +236,8 @@ def verify_current_receipt(root: Path, spec: dict, receipt: dict) -> list[str]:
     return errors
 
 
-def verify(store: Store, run: str, *, acknowledge: bool = False, timeout: int = 1800) -> dict:
+def verify(store: Store, run: str, *, acknowledge: bool = False, timeout: int = 1800,
+           group: str | None = None) -> dict:
     """Compile using Lake's configured toolchain, dependencies and local cache.
 
     acknowledge remains accepted for callers of older runners, but is not a gate.
@@ -249,6 +250,11 @@ def verify(store: Store, run: str, *, acknowledge: bool = False, timeout: int = 
         raise ProtocolError("Lean verification requires formal mode")
     if status["status"] != "active":
         raise ProtocolError("Run is not active")
+    if "targets" in spec["lean"]:
+        from .grouped import verify_grouped
+        return verify_grouped(store, run, spec, status["spec_hash"], group=group, timeout=timeout)
+    if group is not None:
+        raise ProtocolError("--group requires a grouped lean.targets spec")
     project = safe_path(store.root, spec["lean"]["project"], exists=True)
     inventory = source_inventory(project)
     errors = lock_errors(project)

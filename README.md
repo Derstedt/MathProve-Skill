@@ -31,9 +31,11 @@ python skill/scripts/mathprove.py --root D:/research/project start paper1 --spec
 python skill/scripts/mathprove.py --root D:/research/project status paper1 --check
 ```
 
-研究对象由 `statement`、`assumptions`、`symbols` 描述。形式化任务另需 `lean.project`、`lean.module`、`lean.declaration`、`lean.expected_type`。修改数学目标使用 `revise`；正常改进笔记和代码不因文件字节变化被阻断。
+研究对象由 `statement`、`assumptions`、`symbols` 描述。遇到跨表示桥接、有效搜索或同量上下界比较时，按需查阅 `skill/references/v9/proof-strategies.md`。其中给出辫关系插值与不可逆反例，以及可选的 `plan.nodes[].proof_strategy` 示例。旧计划无需补字段。
 
-操作示例见 `skill/references/v9/operations.md`。`spec → plan → candidate → refutation → verify → release` 是可选的持续项目组织工具，不是数学真理或新颖性认证流程。
+形式化任务保留单目标写法 `lean.project`、`lean.module`、`lean.declaration`、`lean.expected_type`；也可在同一 `lean.project` 下改用非空的 `lean.targets`，每项填 `group`、`module`、`declaration` 和 `expected_type`。两种写法互斥，清单内声明名不能重复，所有目标均须核验。修改数学目标或清单使用 `revise`；正常改进笔记和代码不因文件字节变化被阻断。
+
+完整分组规格和操作示例见 `skill/references/v9/operations.md`。`spec → plan → candidate → refutation → verify → release` 是可选的持续项目组织工具，不是数学真理或新颖性认证流程。
 
 ## TriviumDB 研究数据库
 
@@ -64,6 +66,14 @@ python skill/scripts/mathprove.py --root D:/research/project verify paper1 --tim
 ```
 
 验证器在实际项目中执行构建，用指定声明生成精确 `expected_type` 检查并读取公理依赖。`sorry`、错误目标或额外未说明公理不会被当作完成证明。`--allow-build` 仅保留为旧调用的兼容参数，不再是必需授权步骤。未安装 Lean 时继续数学研究，并将形式验证标记为待完成。
+
+### 分组核验
+
+- `verify RUN --group NAME` 只试验指定组，例如 `verify r --group algebra`。即使清单只有一组，成功也只是 `partial`（退出码 0）；旧单目标不接受 `--group`。
+- `verify RUN` 不带过滤，所有登记项同次通过才返回 `checked_local`（退出码 0）。任一选中目标失败或未完成，结果为 `failed`（退出码 2）。
+- 分组任务的 `status RUN` 在 JSON 的 `coverage` 中列出当前修订最近一次核验的总计、分组计数（`checked`、`failed`、`not_checked`、`total`）和逐项目标状态，不重新编译。分母仅为登记清单，不代表整篇论文。
+
+`gate RUN verify` 和 `gate RUN release` 不拼接多次局部结果。全量成功后又做局部核验或核验失败，须重新全量核验；撤回或丢失最新回执也不会恢复旧通过。其他阶段条件仍适用，详见 `skill/references/v9/protocol.md`。
 
 ## 安装与协作
 

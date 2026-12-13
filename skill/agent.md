@@ -14,6 +14,8 @@ Choose a small discriminating next step: a boundary case, exact calculation, kno
 
 Use a lemma DAG when dependencies matter, and delegate only genuinely independent work. Do not activate every role, require a minimum context size or consume a prescribed token budget. A sequential change of role is not independent review.
 
+For a change of representation, an effective search or a comparison of bounds, use the relevant section of `references/v9/proof-strategies.md` on demand. Pass only the needed excerpt to the worker. For blind back-translation give only the formal input, never the informal goal, strategy or proof.
+
 ## Environment
 
 Local execution is the default and is allowed. Run mathematical computations, Python scripts and Lean/Lake commands directly on the host.
